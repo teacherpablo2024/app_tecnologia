@@ -12,8 +12,7 @@ create table if not exists steam_private.fichas (
   docente uuid not null references auth.users(id),
   alias text not null check (length(alias) between 1 and 40),
   saldo integer not null default 0 check (saldo >= 0),
-  ultimo timestamptz,
-  unique(docente,alias)
+  ultimo timestamptz
 );
 create table if not exists steam_private.movimientos (
   solicitud uuid primary key,
@@ -39,9 +38,31 @@ create table if not exists steam_private.premios (
 alter table steam_private.premios enable row level security;
 revoke all on steam_private.premios from public,anon,authenticated;
 
+create table if not exists steam_private.cursos (
+  id uuid primary key default gen_random_uuid(),
+  docente uuid not null references auth.users(id),
+  nombre text not null check(length(btrim(nombre)) between 1 and 50),
+  unique(docente,id)
+);
+create unique index if not exists cursos_nombre on steam_private.cursos(docente,lower(nombre));
+alter table steam_private.cursos enable row level security;
+revoke all on steam_private.cursos from public,anon,authenticated;
+alter table steam_private.fichas add column if not exists curso uuid;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conrelid='steam_private.fichas'::regclass and conname='curso_del_docente') then
+    alter table steam_private.fichas add constraint curso_del_docente
+      foreign key(docente,curso) references steam_private.cursos(docente,id);
+  end if;
+end $$;
+create unique index if not exists alias_por_curso on steam_private.fichas(docente,curso,alias);
+create unique index if not exists alias_sin_curso on steam_private.fichas(docente,alias) where curso is null;
+alter table steam_private.fichas drop constraint if exists fichas_docente_alias_key;
+
 create or replace function steam_private.resumen(f steam_private.fichas)
 returns jsonb language sql stable set search_path = '' as $$
   select jsonb_build_object('alias',f.alias,'qr',f.qr,'saldo',f.saldo,
+    'curso_nombre',(select nombre from steam_private.cursos where id=f.curso),
     'premios',coalesce((select jsonb_agg(jsonb_build_object('nombre',nombre,'costo',costo) order by costo,nombre)
       from steam_private.premios where docente=f.docente and activo),'[]'::jsonb),
     'historial',coalesce((select jsonb_agg(h order by h.fecha desc) from (
@@ -64,6 +85,7 @@ declare
   f steam_private.fichas;
   delta integer;
   motivo text;
+  grupo uuid;
 begin
   if not exists (select 1 from steam_private.docentes where uid=usuario) then
     update steam_private.docentes d set uid=usuario from auth.users u
@@ -71,7 +93,19 @@ begin
       and d.correo=lower(u.email) and d.uid is null;
     if not found then raise exception 'Acceso docente no autorizado'; end if;
   end if;
-  if p_accion in ('catalogo','guardar_premio','ocultar','publicar') then
+  if p_accion in ('panel','crear_curso') then
+    if p_accion='crear_curso' then
+      if nullif(btrim(p_texto),'') is null or length(p_texto)>50 or lower(btrim(p_texto))='sin curso' then
+        raise exception 'Elige otro nombre para el curso';
+      end if;
+      insert into steam_private.cursos(docente,nombre) values(usuario,btrim(p_texto)) returning id into grupo;
+    end if;
+    return jsonb_build_object('nuevo',grupo,
+      'cursos',coalesce((select jsonb_agg(jsonb_build_object('id',id,'nombre',nombre) order by nombre)
+        from steam_private.cursos where docente=usuario),'[]'::jsonb),
+      'lista',coalesce((select jsonb_agg(jsonb_build_object('qr',qr,'alias',alias,'saldo',saldo,'curso',curso) order by alias)
+        from steam_private.fichas where docente=usuario),'[]'::jsonb));
+  elsif p_accion in ('catalogo','guardar_premio','ocultar','publicar') then
     if p_accion='guardar_premio' then
       if nullif(btrim(p_texto),'') is null or length(p_texto)>80 or p_costo is null or p_costo not between 1 and 1000000 then
         raise exception 'Revisa el nombre y el costo del premio';
@@ -92,14 +126,24 @@ begin
     return coalesce((select jsonb_agg(jsonb_build_object('alias',alias,'qr',qr,'saldo',saldo) order by alias)
       from steam_private.fichas where docente=usuario),'[]'::jsonb);
   elsif p_accion='crear' then
-    insert into steam_private.fichas(docente,alias) values(usuario,btrim(p_texto)) returning * into f;
+    if not exists(select 1 from steam_private.cursos where docente=usuario and id=p_qr) then
+      raise exception 'Selecciona un curso antes de crear la ficha';
+    end if;
+    insert into steam_private.fichas(docente,curso,alias) values(usuario,p_qr,btrim(p_texto)) returning * into f;
   else
     select * into f from steam_private.fichas where qr=p_qr and docente=usuario for update;
     if not found then raise exception 'QR no registrado'; end if;
-    if p_accion in ('escanear','canjear','canjear_catalogo') then
+    if p_accion='escanear' and (f.curso is null or f.curso::text is distinct from p_texto) then
+      raise exception 'Este QR no pertenece al curso seleccionado. No se sumaron puntos.';
+    end if;
+    if p_accion='mover' then
+      select id into grupo from steam_private.cursos where docente=usuario and id::text=p_texto;
+      if not found then raise exception 'Curso no disponible'; end if;
+      update steam_private.fichas set curso=grupo where qr=f.qr returning * into f;
+    elsif p_accion in ('escanear','canjear','canjear_catalogo') then
       if p_solicitud is null then raise exception 'Falta identificador'; end if;
       if exists(select 1 from steam_private.movimientos where solicitud=p_solicitud and ficha=f.qr) then
-        return steam_private.resumen(f) || jsonb_build_object('clave',f.clave);
+        return steam_private.resumen(f) || jsonb_build_object('clave',f.clave,'curso',f.curso);
       end if;
       if p_accion='escanear' then
         if f.ultimo > clock_timestamp()-interval '10 seconds' then
@@ -129,7 +173,7 @@ begin
     elsif p_accion is distinct from 'ver' then raise exception 'Acción inválida';
     end if;
   end if;
-  return steam_private.resumen(f) || jsonb_build_object('clave',f.clave);
+  return steam_private.resumen(f) || jsonb_build_object('clave',f.clave,'curso',f.curso);
 end $$;
 revoke all on function public.steam_consulta(uuid) from public,anon,authenticated;
 revoke all on function public.steam_docente(text,uuid,text,integer,uuid) from public,anon,authenticated;

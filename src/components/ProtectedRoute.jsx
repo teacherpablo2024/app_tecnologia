@@ -24,7 +24,7 @@ export default function ProtectedRoute() {
         setMensaje('Revisa tu correo y confirma la cuenta. Después vuelve aquí para iniciar sesión.');
         return;
       }
-      setLista(await docente('listar'));
+      setLista(await docente('panel'));
     } catch(err) {
       await db.auth.signOut({scope:'local'});
       setMensaje(err.message);

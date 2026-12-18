@@ -28,7 +28,14 @@ function Acceso({ficha, renovar}) {
 }
 
 export default function DocentePage({ inicial }) {
-  const [lista, setLista] = useState(inicial);
+  const [lista, setLista] = useState(inicial.lista);
+  const [cursos, setCursos] = useState(inicial.cursos);
+  const [curso, setCurso] = useState(inicial.lista.some(s => !s.curso) ? 'sin' :
+    inicial.cursos.length === 1 ? inicial.cursos[0].id : '');
+  const [leyendo, setLeyendo] = useState(false);
+  const actual = cursos.find(c => c.id === curso);
+  const pendientes = lista.filter(s => !s.curso);
+  const alumnos = curso === 'sin' ? pendientes : lista.filter(s => s.curso === curso);
   const [ficha, setFicha] = useState(null);
   const [scan, setScan] = useState(false);
   const [catalogo, setCatalogo] = useState(null);
@@ -50,12 +57,22 @@ export default function DocentePage({ inicial }) {
         return true;
       }
       setCatalogo(null);
-      if (accion === 'listar') {
-        setLista(data);
+      if (accion === 'panel' || accion === 'crear_curso') {
+        setLista(data.lista);
+        setCursos(data.cursos);
+        if (data.nuevo) {
+          setCurso(data.nuevo);
+          setMensaje('Curso creado. Ya puedes agregar estudiantes.');
+        }
         setFicha(null);
       } else {
         setFicha(data);
+        setCurso(data.curso || 'sin');
+        setLista(prev => [...prev.filter(s => s.qr !== data.qr),
+          {qr:data.qr,curso:data.curso,alias:data.alias,saldo:data.saldo}
+        ].sort((a,b) => a.alias.localeCompare(b.alias,'es')));
         const avisos = {
+          mover:'Ficha asignada a ' + data.curso_nombre + '. Se conservan los puntos y el enlace.',
           crear:'Ficha creada. Abre «Entregar acceso al estudiante» para copiar el enlace.',
           escanear:'Se sumó 1 punto a ' + data.alias + '.',
           canjear:'Premio registrado. Saldo actualizado.',
@@ -67,7 +84,14 @@ export default function DocentePage({ inicial }) {
     } catch (err) {setMensaje(err.message);}
     finally {lock.current = false; setBusy(false);}
   }, []);
-  const sumar = useCallback(id => ejecutar('escanear',{p_qr:id,p_solicitud:crypto.randomUUID()}),[ejecutar]);
+  const sumar = useCallback(async id => {
+    setLeyendo(true);
+    try {
+      const data = await docente('escanear',{p_qr:id,p_texto:curso,p_solicitud:crypto.randomUUID()});
+      setLista(prev => prev.map(s => s.qr === id ? {...s,saldo:data.saldo} : s));
+      return data;
+    } finally { setLeyendo(false); }
+  },[curso]);
   function confirmar(p_texto,p_costo,accion = 'canjear_catalogo') {
     if (p_texto && window.confirm('¿Canjear ' + p_costo + ' puntos de ' + ficha.alias + ' por ' + p_texto + '?')) {
       ejecutar(accion,{p_qr:ficha.qr,p_texto,p_costo,p_solicitud:crypto.randomUUID()});
@@ -82,18 +106,59 @@ export default function DocentePage({ inicial }) {
   return (
     <div className="space-y-5">
       <nav className="flex flex-wrap justify-between gap-4">
-        <button className="enlace" disabled={busy} onClick={() => ejecutar('listar')}>Mis estudiantes</button>
-        <button className="enlace flex items-center gap-2" disabled={busy} onClick={() => ejecutar('catalogo')}>
+        <button className="enlace" disabled={busy || leyendo} onClick={() => ejecutar('panel')}>Mis cursos y estudiantes</button>
+        <button className="enlace flex items-center gap-2" disabled={busy || leyendo} onClick={() => ejecutar('catalogo')}>
           <Gift size={20} /> Catálogo de premios
         </button>
         {!scan && <button className="primary" disabled={busy} onClick={() => {
+          if (!actual) setCurso('');
           setMensaje(''); setScan(true); setFicha(null); setCatalogo(null);
         }}><ScanLine /> Escanear QR · +1</button>}
       </nav>
+      {!catalogo && !ficha && <section className="panel space-y-4">
+        <label className="block font-bold">{scan ? 'Curso a escanear' : 'Mis cursos'}
+          <select className="campo" disabled={busy || leyendo} value={curso} onChange={e => {
+            setCurso(e.target.value); setMensaje('');
+          }}>
+            <option value="">Selecciona un curso</option>
+            {cursos.map(c => <option key={c.id} value={c.id}>{c.nombre} · {lista.filter(s => s.curso === c.id).length} estudiantes</option>)}
+            {!scan && pendientes.length > 0 && <option value="sin">Sin curso · {pendientes.length}</option>}
+          </select>
+        </label>
+        {!scan && pendientes.length > 0 && <button className="enlace" disabled={busy} onClick={() => {setCurso('sin');setMensaje('');}}>
+          Ver fichas sin curso ({pendientes.length})
+        </button>}
+        {(!scan || !cursos.length) && <form className="flex flex-wrap items-end gap-3" onSubmit={e => {
+          e.preventDefault();
+          ejecutar('crear_curso',{p_texto:e.target.elements.nombreCurso.value.trim()});
+          e.target.reset();
+        }}>
+          <label className="flex-1">Nuevo curso
+            <input className="campo min-w-40" name="nombreCurso" required maxLength={50} placeholder="Ej. 7° Básico A" />
+          </label>
+          <button className="primary" disabled={busy}>Crear curso</button>
+        </form>}
+      </section>}
       {mensaje && <p role="status" className="rounded-xl bg-steam-100 p-4 font-semibold">{mensaje}</p>}
       {catalogo ? <Catalogo lista={catalogo} guardar={ejecutar} busy={busy} /> :
-       busy ? <p>Procesando…</p> : scan ? <EscanerQrPage onFound={sumar} /> : ficha ? (
+       busy ? <p>Procesando…</p> : scan ? (actual && alumnos.length ?
+        <EscanerQrPage key={curso} curso={actual.nombre} alumnos={alumnos} onFound={sumar} /> :
+        <p className="panel">{actual ? 'Este curso está vacío. Agrega fichas desde Mis cursos y estudiantes.' : 'Selecciona un curso con estudiantes para habilitar la cámara.'}</p>) : ficha ? (
         <>
+          <form className="panel flex flex-wrap items-end gap-3" key={ficha.curso || 'sin'} onSubmit={e => {
+            e.preventDefault();
+            const destino = cursos.find(c => c.id === e.target.elements.destino.value);
+            if (destino && window.confirm('¿Asignar a ' + ficha.alias + ' al curso ' + destino.nombre + '?'))
+              ejecutar('mover',{p_qr:ficha.qr,p_texto:destino.id});
+          }}>
+            <label className="flex-1 font-semibold">{ficha.alias} · {ficha.curso_nombre || 'Sin curso'}
+              <select className="campo min-w-40" name="destino" required defaultValue="">
+                <option value="">Elegir curso de destino</option>
+                {cursos.filter(c => c.id !== ficha.curso).map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+              </select>
+            </label>
+            <button className="primary">{ficha.curso ? 'Cambiar curso' : 'Asignar curso'}</button>
+          </form>
           <PerfilEstudiantePage ficha={ficha} onCanjear={confirmar} />
           <Acceso key={ficha.clave} ficha={ficha} renovar={() => ejecutar('renovar',{p_qr:ficha.qr})} />
           <form className="panel space-y-4" onSubmit={canjear}>
@@ -111,17 +176,18 @@ export default function DocentePage({ inicial }) {
         </>
       ) : (
         <section className="panel">
-          <h1 className="text-3xl font-bold">Estudiantes · {lista.length}</h1>
-          <form className="my-6 flex flex-wrap items-end gap-3" onSubmit={e => {
-            e.preventDefault(); ejecutar('crear',{p_texto:e.target.elements.alias.value.trim()});
+          <h1 className="text-2xl font-bold">{actual ? actual.nombre + ' · ' + alumnos.length : curso === 'sin' ? 'Sin curso' : 'Elige o crea un curso'}</h1>
+          {curso === 'sin' && <p className="my-4">Crea un curso y abre cada ficha para asignarla. Sus puntos y su QR se mantienen.</p>}
+          {actual && <form key={curso} className="my-6 flex flex-wrap items-end gap-3" onSubmit={e => {
+            e.preventDefault(); ejecutar('crear',{p_qr:curso,p_texto:e.target.elements.alias.value.trim()});
           }}>
             <label className="flex-1">Alias del estudiante
               <input name="alias" className="campo min-w-40" required maxLength={40} placeholder="Ej. Robot 7A" />
             </label>
             <button className="primary">Crear ficha</button>
-          </form>
+          </form>}
           <p className="mb-3 text-sm text-slate-600">Usa alias sin datos personales. Abrir una ficha desde aquí no suma puntos.</p>
-          {lista.map(s => <button key={s.qr} className="flex w-full justify-between gap-3 border-t py-4 text-left hover:text-steam-700"
+          {alumnos.map(s => <button key={s.qr} className="flex w-full justify-between gap-3 border-t py-4 text-left hover:text-steam-700"
             onClick={() => ejecutar('ver',{p_qr:s.qr})}>
             <strong className="min-w-0 break-words">{s.alias}</strong><span>{s.saldo} pts</span>
           </button>)}

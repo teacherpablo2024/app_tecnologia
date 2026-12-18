@@ -4,6 +4,10 @@ El docente ingresa con su correo y contraseña. Solo las cuentas verificadas y a
 
 ## Uso en clase
 
+En **Mis cursos y estudiantes**, escribe un nombre y pulsa **Crear curso**. Selecciona el curso antes de crear fichas. Las fichas previas aparecen en **Sin curso**. Abre una ficha y elige un destino para asignarla o cambiarla de curso sin alterar el enlace, QR, saldo ni historial.
+
+En **Escanear QR**, confirma el curso en el selector y abre la cámara. Presenta los códigos de los estudiantes uno tras otro. La cámara ignora el mismo código mientras siga siendo el último leído. El contador marca estudiantes distintos de la sesión y se reinicia al salir o cambiar de curso. Los puntos se conservan. Solo se aceptan códigos del curso elegido, también en el ingreso manual.
+
 En **Docente → Catálogo de premios**, escribe el nombre y costo en puntos y pulsa **Publicar premio**. Puedes editarlo, ocultarlo o volver a publicarlo. Los cambios aparecen en los enlaces existentes en la siguiente actualización. El estudiante ve qué puede canjear y cuántos puntos le faltan. Para entregar el premio, abre su ficha desde **Mis estudiantes**, pulsa **Canjear** en el premio y confirma el descuento. Los canjes anteriores conservan su valor.
 
 1. En **Docente**, activa tu cuenta con el correo autorizado, confirma el mensaje y vuelve a la aplicación para iniciar sesión.

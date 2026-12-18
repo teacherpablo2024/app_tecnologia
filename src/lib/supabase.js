@@ -14,7 +14,10 @@ export function codigo(text) {
 export async function docente(p_accion, params = {}) {
   const {data, error} = await db.rpc('steam_docente', {p_accion, ...params});
   if (error) {
-    if (error.code === '23505') throw Error(p_accion === 'guardar_premio' ? 'Ya existe un premio con ese nombre.' : 'Ese alias ya está registrado.');
+    if (error.code === '23505') {
+      if (p_accion === 'crear_curso') throw Error('Ya existe un curso con ese nombre.');
+      throw Error(p_accion === 'guardar_premio' ? 'Ya existe un premio con ese nombre.' : 'Ese alias ya está registrado en ese curso.');
+    }
     if (error.code === 'P0001') throw Error(error.message);
     throw Error('No se pudo confirmar la operación. Revisa el historial antes de repetirla.');
   }

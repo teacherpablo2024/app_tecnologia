@@ -6,7 +6,7 @@ export default function PerfilEstudiantePage({ ficha, onCanjear }) {
     <section className="panel">
       <div className="grid items-center gap-4 sm:grid-cols-[1fr_auto]">
         <div>
-          <p className="eyebrow">{ficha.alias}</p>
+          <p className="eyebrow">{ficha.alias}{ficha.curso_nombre && ' · ' + ficha.curso_nombre}</p>
           <h1 className="mt-3 text-4xl font-bold text-steam-900" aria-live="polite">{ficha.saldo} {ficha.saldo === 1 ? 'punto' : 'puntos'}</h1>
           <p className="mt-3 text-slate-600">Muestra este QR al docente para sumar un punto.</p>
         </div>
