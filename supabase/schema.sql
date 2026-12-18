@@ -28,9 +28,22 @@ alter table steam_private.docentes enable row level security;
 alter table steam_private.fichas enable row level security;
 alter table steam_private.movimientos enable row level security;
 
+create table if not exists steam_private.premios (
+  id uuid primary key default gen_random_uuid(),
+  docente uuid not null references auth.users(id),
+  nombre text not null check (length(btrim(nombre)) between 1 and 80),
+  costo integer not null check (costo between 1 and 1000000),
+  activo boolean not null default true,
+  unique(docente,nombre)
+);
+alter table steam_private.premios enable row level security;
+revoke all on steam_private.premios from public,anon,authenticated;
+
 create or replace function steam_private.resumen(f steam_private.fichas)
 returns jsonb language sql stable set search_path = '' as $$
   select jsonb_build_object('alias',f.alias,'qr',f.qr,'saldo',f.saldo,
+    'premios',coalesce((select jsonb_agg(jsonb_build_object('nombre',nombre,'costo',costo) order by costo,nombre)
+      from steam_private.premios where docente=f.docente and activo),'[]'::jsonb),
     'historial',coalesce((select jsonb_agg(h order by h.fecha desc) from (
       select fecha,puntos,concepto from steam_private.movimientos
       where ficha=f.qr order by fecha desc limit 10
@@ -58,7 +71,24 @@ begin
       and d.correo=lower(u.email) and d.uid is null;
     if not found then raise exception 'Acceso docente no autorizado'; end if;
   end if;
-  if p_accion='listar' then
+  if p_accion in ('catalogo','guardar_premio','ocultar','publicar') then
+    if p_accion='guardar_premio' then
+      if nullif(btrim(p_texto),'') is null or length(p_texto)>80 or p_costo is null or p_costo not between 1 and 1000000 then
+        raise exception 'Revisa el nombre y el costo del premio';
+      end if;
+      if p_qr is null then
+        insert into steam_private.premios(docente,nombre,costo) values(usuario,btrim(p_texto),p_costo);
+      else
+        update steam_private.premios set nombre=btrim(p_texto),costo=p_costo where id=p_qr and docente=usuario;
+        if not found then raise exception 'Premio no encontrado'; end if;
+      end if;
+    elsif p_accion in ('ocultar','publicar') then
+      update steam_private.premios set activo=(p_accion='publicar') where id=p_qr and docente=usuario;
+      if not found then raise exception 'Premio no encontrado'; end if;
+    end if;
+    return coalesce((select jsonb_agg(jsonb_build_object('id',id,'nombre',nombre,'costo',costo,'activo',activo)
+      order by activo desc,costo,nombre) from steam_private.premios where docente=usuario),'[]'::jsonb);
+  elsif p_accion='listar' then
     return coalesce((select jsonb_agg(jsonb_build_object('alias',alias,'qr',qr,'saldo',saldo) order by alias)
       from steam_private.fichas where docente=usuario),'[]'::jsonb);
   elsif p_accion='crear' then
@@ -66,7 +96,7 @@ begin
   else
     select * into f from steam_private.fichas where qr=p_qr and docente=usuario for update;
     if not found then raise exception 'QR no registrado'; end if;
-    if p_accion in ('escanear','canjear') then
+    if p_accion in ('escanear','canjear','canjear_catalogo') then
       if p_solicitud is null then raise exception 'Falta identificador'; end if;
       if exists(select 1 from steam_private.movimientos where solicitud=p_solicitud and ficha=f.qr) then
         return steam_private.resumen(f) || jsonb_build_object('clave',f.clave);
@@ -78,6 +108,11 @@ begin
         delta := 1;
         motivo := 'Lectura QR';
       else
+        if p_accion='canjear_catalogo' then
+          perform 1 from steam_private.premios where docente=usuario and activo
+            and nombre=p_texto and costo=p_costo for share;
+          if not found then raise exception 'El premio cambió. Abre la ficha de nuevo.'; end if;
+        end if;
         if p_costo is null or p_costo < 1 or p_costo > f.saldo then
           raise exception 'Costo inválido o saldo insuficiente';
         end if;

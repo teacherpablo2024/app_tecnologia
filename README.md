@@ -4,6 +4,8 @@ El docente ingresa con su correo y contraseña. Solo las cuentas verificadas y a
 
 ## Uso en clase
 
+En **Docente → Catálogo de premios**, escribe el nombre y costo en puntos y pulsa **Publicar premio**. Puedes editarlo, ocultarlo o volver a publicarlo. Los cambios aparecen en los enlaces existentes en la siguiente actualización. El estudiante ve qué puede canjear y cuántos puntos le faltan. Para entregar el premio, abre su ficha desde **Mis estudiantes**, pulsa **Canjear** en el premio y confirma el descuento. Los canjes anteriores conservan su valor.
+
 1. En **Docente**, activa tu cuenta con el correo autorizado, confirma el mensaje y vuelve a la aplicación para iniciar sesión.
 2. Crea una ficha con un alias. En **Entregar acceso al estudiante**, copia el enlace privado y entrégalo individualmente.
 3. El estudiante abre el enlace o lo pega en **Estudiante**. El saldo se actualiza cada cinco segundos. El QR visible solo contiene el identificador de la ficha.

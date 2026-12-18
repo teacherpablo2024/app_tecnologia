@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
-import { ScanLine } from 'lucide-react';
+import { Gift, ScanLine } from 'lucide-react';
+import { Catalogo } from '../components/Premios';
 import { docente } from '../lib/supabase';
 import EscanerQrPage from './EscanerQrPage';
 import PerfilEstudiantePage from './PerfilEstudiantePage';
@@ -30,6 +31,7 @@ export default function DocentePage({ inicial }) {
   const [lista, setLista] = useState(inicial);
   const [ficha, setFicha] = useState(null);
   const [scan, setScan] = useState(false);
+  const [catalogo, setCatalogo] = useState(null);
   const [mensaje, setMensaje] = useState('');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -41,6 +43,13 @@ export default function DocentePage({ inicial }) {
     setMensaje('');
     try {
       const data = await docente(accion, params);
+      if (['catalogo','guardar_premio','ocultar','publicar'].includes(accion)) {
+        setCatalogo(data);
+        setFicha(null);
+        if (accion !== 'catalogo') setMensaje('Catálogo actualizado.');
+        return true;
+      }
+      setCatalogo(null);
       if (accion === 'listar') {
         setLista(data);
         setFicha(null);
@@ -50,6 +59,7 @@ export default function DocentePage({ inicial }) {
           crear:'Ficha creada. Abre «Entregar acceso al estudiante» para copiar el enlace.',
           escanear:'Se sumó 1 punto a ' + data.alias + '.',
           canjear:'Premio registrado. Saldo actualizado.',
+          canjear_catalogo:'Premio registrado. Saldo actualizado.',
           renovar:'Enlace renovado. Entrega la nueva dirección.'
         };
         setMensaje(avisos[accion] || '');
@@ -58,29 +68,36 @@ export default function DocentePage({ inicial }) {
     finally {lock.current = false; setBusy(false);}
   }, []);
   const sumar = useCallback(id => ejecutar('escanear',{p_qr:id,p_solicitud:crypto.randomUUID()}),[ejecutar]);
+  function confirmar(p_texto,p_costo,accion = 'canjear_catalogo') {
+    if (p_texto && window.confirm('¿Canjear ' + p_costo + ' puntos de ' + ficha.alias + ' por ' + p_texto + '?')) {
+      ejecutar(accion,{p_qr:ficha.qr,p_texto,p_costo,p_solicitud:crypto.randomUUID()});
+    }
+  }
   function canjear(e) {
     e.preventDefault();
     const p_texto = e.target.elements.premio.value.trim();
     const p_costo = Number(e.target.elements.costo.value);
-    if (p_texto && window.confirm('¿Canjear ' + p_costo + ' puntos de ' + ficha.alias + ' por ' + p_texto + '?')) {
-      ejecutar('canjear',{p_qr:ficha.qr,p_texto,p_costo,p_solicitud:crypto.randomUUID()});
-    }
+    confirmar(p_texto,p_costo,'canjear');
   }
   return (
     <div className="space-y-5">
       <nav className="flex flex-wrap justify-between gap-4">
         <button className="enlace" disabled={busy} onClick={() => ejecutar('listar')}>Mis estudiantes</button>
+        <button className="enlace flex items-center gap-2" disabled={busy} onClick={() => ejecutar('catalogo')}>
+          <Gift size={20} /> Catálogo de premios
+        </button>
         {!scan && <button className="primary" disabled={busy} onClick={() => {
-          setMensaje(''); setScan(true); setFicha(null);
+          setMensaje(''); setScan(true); setFicha(null); setCatalogo(null);
         }}><ScanLine /> Escanear QR · +1</button>}
       </nav>
       {mensaje && <p role="status" className="rounded-xl bg-steam-100 p-4 font-semibold">{mensaje}</p>}
-      {busy ? <p>Procesando…</p> : scan ? <EscanerQrPage onFound={sumar} /> : ficha ? (
+      {catalogo ? <Catalogo lista={catalogo} guardar={ejecutar} busy={busy} /> :
+       busy ? <p>Procesando…</p> : scan ? <EscanerQrPage onFound={sumar} /> : ficha ? (
         <>
-          <PerfilEstudiantePage ficha={ficha} />
+          <PerfilEstudiantePage ficha={ficha} onCanjear={confirmar} />
           <Acceso key={ficha.clave} ficha={ficha} renovar={() => ejecutar('renovar',{p_qr:ficha.qr})} />
           <form className="panel space-y-4" onSubmit={canjear}>
-            <h2 className="text-2xl font-bold">Canjear premio</h2>
+            <h2 className="text-2xl font-bold">Registrar un premio fuera del catálogo</h2>
             {ficha.saldo === 0 ? <p>Se necesita al menos un punto para canjear.</p> : <>
               <label className="block">Premio entregado
                 <input className="campo" name="premio" required maxLength={80} pattern=".*\S.*" placeholder="Una décima, un libro…" />

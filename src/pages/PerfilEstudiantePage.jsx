@@ -1,6 +1,7 @@
 import { QRCodeSVG } from 'qrcode.react';
+import { Premios } from '../components/Premios';
 
-export default function PerfilEstudiantePage({ ficha }) {
+export default function PerfilEstudiantePage({ ficha, onCanjear }) {
   return (
     <section className="panel">
       <div className="grid items-center gap-4 sm:grid-cols-[1fr_auto]">
@@ -11,6 +12,7 @@ export default function PerfilEstudiantePage({ ficha }) {
         </div>
         <QRCodeSVG className="mx-auto" value={ficha.qr} size={203} includeMargin title="QR para sumar puntos" />
       </div>
+      <Premios ficha={ficha} onCanjear={onCanjear} />
       <h2 className="mt-5 border-t pt-5 text-xl font-bold">Últimos movimientos</h2>
       {!ficha.historial.length && <p className="mt-3">Aún no hay movimientos.</p>}
       {ficha.historial.map((m,i) => (
