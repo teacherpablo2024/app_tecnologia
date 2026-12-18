@@ -1,0 +1,37 @@
+.impresion-curso { display: none; }
+
+@media print {
+  body:has(> .impresion-curso) {
+    margin: 0;
+    min-height: 0;
+    background: white;
+  }
+  body:has(> .impresion-curso) > :not(.impresion-curso) { display: none !important; }
+  .impresion-curso {
+    display: block;
+    color: black;
+    font: 10pt/1.12 Arial, sans-serif;
+  }
+  .hoja-curso {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: 66mm;
+    break-inside: avoid;
+  }
+  .hoja-curso + .hoja-curso { break-before: page; }
+  .hoja-curso article {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 1.5mm 2mm;
+    border: 0.2mm dashed #888;
+    break-inside: avoid;
+    overflow-wrap: anywhere;
+  }
+  .hoja-curso svg { width: 36mm; height: 36mm; flex: none; }
+  .hoja-curso span { font-size: 7pt; letter-spacing: 0.12em; text-transform: uppercase; }
+  .hoja-curso strong { font-size: 11pt; max-width: 100%; }
+  .hoja-curso small { font-size: 9pt; max-width: 100%; margin-top: 1mm; }
+}

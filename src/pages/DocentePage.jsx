@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Gift, ScanLine } from 'lucide-react';
 import { Catalogo } from '../components/Premios';
 import { Gestion, Papelera } from '../components/Gestion';
+import ImprimirCurso from '../components/ImprimirCurso';
 import { docente } from '../lib/supabase';
 import EscanerQrPage from './EscanerQrPage';
 import PerfilEstudiantePage from './PerfilEstudiantePage';
@@ -145,6 +146,7 @@ export default function DocentePage({ inicial }) {
             {!scan && pendientes.length > 0 && <option value="sin">Sin curso · {pendientes.length}</option>}
           </select>
         </label>
+        {!scan && actual && <ImprimirCurso curso={actual} alumnos={alumnos} busy={busy} />}
         {!scan && actual && <Gestion key={actual.id} curso={actual} ejecutar={ejecutar} busy={busy} />}
         {!scan && pendientes.length > 0 && <button className="enlace" disabled={busy} onClick={() => {setCurso('sin');setMensaje('');}}>
           Ver fichas sin curso ({pendientes.length})
