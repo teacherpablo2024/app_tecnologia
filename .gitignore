@@ -1,0 +1,15 @@
+# Dependencias
+node_modules
+dist
+dist-ssr
+
+# Variables de entorno y claves privadas (NUNCA subir a GitHub)
+.env
+.env.local
+.env.*.local
+
+# Logs del sistema
+*.log
+
+# Paquetes locales de la aplicación
+/ProfePablo-*.zip

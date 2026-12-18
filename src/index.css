@@ -1,0 +1,19 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    color: #201c39;
+    min-height: 100vh;
+    background-image: radial-gradient(#ded8f5 0.8px, transparent 0.8px);
+    background-size: 22px 22px;
+  }
+  :focus-visible { outline: 3px solid #0891b2; outline-offset: 4px; }
+}
+@layer components {
+  .panel { @apply rounded-3xl border border-steam-100 bg-white p-6 shadow-sm sm:p-9; }
+  .primary { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-steam-700 px-5 py-3 font-semibold text-white hover:bg-steam-800 disabled:opacity-60; }
+  .eyebrow { @apply text-xs font-bold uppercase tracking-widest text-steam-700; }
+}
