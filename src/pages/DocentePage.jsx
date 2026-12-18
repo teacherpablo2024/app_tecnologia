@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { Gift, ScanLine } from 'lucide-react';
 import { Catalogo } from '../components/Premios';
+import { Gestion, Papelera } from '../components/Gestion';
 import { docente } from '../lib/supabase';
 import EscanerQrPage from './EscanerQrPage';
 import PerfilEstudiantePage from './PerfilEstudiantePage';
@@ -30,6 +31,7 @@ function Acceso({ficha, renovar}) {
 export default function DocentePage({ inicial }) {
   const [lista, setLista] = useState(inicial.lista);
   const [cursos, setCursos] = useState(inicial.cursos);
+  const [papelera, setPapelera] = useState(inicial.papelera || []);
   const [curso, setCurso] = useState(inicial.lista.some(s => !s.curso) ? 'sin' :
     inicial.cursos.length === 1 ? inicial.cursos[0].id : '');
   const [leyendo, setLeyendo] = useState(false);
@@ -57,12 +59,28 @@ export default function DocentePage({ inicial }) {
         return true;
       }
       setCatalogo(null);
-      if (accion === 'panel' || accion === 'crear_curso') {
+      if (Array.isArray(data.lista)) {
         setLista(data.lista);
         setCursos(data.cursos);
+        setPapelera(data.papelera || []);
+        setCurso(prev => prev === 'sin' ? (data.lista.some(s => !s.curso) ? 'sin' : '')
+          : data.cursos.some(c => c.id === prev) ? prev : '');
         if (data.nuevo) {
           setCurso(data.nuevo);
           setMensaje('Curso creado. Ya puedes agregar estudiantes.');
+        } else if (accion === 'editar_curso') {
+          setMensaje('Nombre del curso actualizado.');
+        } else if (accion === 'eliminar_curso') {
+          setCurso(data.lista.some(s => !s.curso) ? 'sin' : '');
+          setMensaje('Curso eliminado. Las fichas se conservaron.');
+        } else if (accion === 'eliminar_alumno') {
+          setMensaje('Ficha enviada a la papelera. Puedes restaurarla desde aquí.');
+        } else if (accion === 'restaurar') {
+          const grupo = data.lista.find(s => s.qr === params.p_qr)?.curso;
+          setCurso(grupo || 'sin');
+          setMensaje(grupo ? 'Ficha restaurada en su curso.' : 'Ficha restaurada en «Sin curso». Puedes asignarla a otro curso.');
+        } else if (accion === 'borrar_definitivo') {
+          setMensaje('La ficha y su historial se borraron definitivamente.');
         }
         setFicha(null);
       } else {
@@ -72,6 +90,7 @@ export default function DocentePage({ inicial }) {
           {qr:data.qr,curso:data.curso,alias:data.alias,saldo:data.saldo}
         ].sort((a,b) => a.alias.localeCompare(b.alias,'es')));
         const avisos = {
+          editar_alumno:'Alias actualizado. Se conservaron los puntos, el QR y el enlace.',
           mover:'Ficha asignada a ' + data.curso_nombre + '. Se conservan los puntos y el enlace.',
           crear:'Ficha creada. Abre «Entregar acceso al estudiante» para copiar el enlace.',
           escanear:'Se sumó 1 punto a ' + data.alias + '.',
@@ -81,6 +100,7 @@ export default function DocentePage({ inicial }) {
         };
         setMensaje(avisos[accion] || '');
       }
+      return true;
     } catch (err) {setMensaje(err.message);}
     finally {lock.current = false; setBusy(false);}
   }, []);
@@ -125,6 +145,7 @@ export default function DocentePage({ inicial }) {
             {!scan && pendientes.length > 0 && <option value="sin">Sin curso · {pendientes.length}</option>}
           </select>
         </label>
+        {!scan && actual && <Gestion key={actual.id} curso={actual} ejecutar={ejecutar} busy={busy} />}
         {!scan && pendientes.length > 0 && <button className="enlace" disabled={busy} onClick={() => {setCurso('sin');setMensaje('');}}>
           Ver fichas sin curso ({pendientes.length})
         </button>}
@@ -140,12 +161,15 @@ export default function DocentePage({ inicial }) {
         </form>}
       </section>}
       {mensaje && <p role="status" className="rounded-xl bg-steam-100 p-4 font-semibold">{mensaje}</p>}
+      {!catalogo && !scan && !ficha && <Papelera fichas={papelera} cursos={cursos} ejecutar={ejecutar} busy={busy} />}
       {catalogo ? <Catalogo lista={catalogo} guardar={ejecutar} busy={busy} /> :
        busy ? <p>Procesando…</p> : scan ? (actual && alumnos.length ?
         <EscanerQrPage key={curso} curso={actual.nombre} alumnos={alumnos} onFound={sumar} /> :
         <p className="panel">{actual ? 'Este curso está vacío. Agrega fichas desde Mis cursos y estudiantes.' : 'Selecciona un curso con estudiantes para habilitar la cámara.'}</p>) : ficha ? (
         <>
-          <form className="panel flex flex-wrap items-end gap-3" key={ficha.curso || 'sin'} onSubmit={e => {
+          <section className="panel space-y-4">
+          <Gestion key={ficha.qr} alumno={ficha} ejecutar={ejecutar} busy={busy} />
+          <form className="flex flex-wrap items-end gap-3" key={ficha.curso || 'sin'} onSubmit={e => {
             e.preventDefault();
             const destino = cursos.find(c => c.id === e.target.elements.destino.value);
             if (destino && window.confirm('¿Asignar a ' + ficha.alias + ' al curso ' + destino.nombre + '?'))
@@ -159,6 +183,7 @@ export default function DocentePage({ inicial }) {
             </label>
             <button className="primary">{ficha.curso ? 'Cambiar curso' : 'Asignar curso'}</button>
           </form>
+          </section>
           <PerfilEstudiantePage ficha={ficha} onCanjear={confirmar} />
           <Acceso key={ficha.clave} ficha={ficha} renovar={() => ejecutar('renovar',{p_qr:ficha.qr})} />
           <form className="panel space-y-4" onSubmit={canjear}>

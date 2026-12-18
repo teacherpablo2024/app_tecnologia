@@ -55,8 +55,11 @@ begin
       foreign key(docente,curso) references steam_private.cursos(docente,id);
   end if;
 end $$;
-create unique index if not exists alias_por_curso on steam_private.fichas(docente,curso,alias);
-create unique index if not exists alias_sin_curso on steam_private.fichas(docente,alias) where curso is null;
+alter table steam_private.fichas add column if not exists eliminado timestamptz;
+create unique index if not exists alias_activo_por_curso on steam_private.fichas(docente,curso,alias)
+  where eliminado is null and curso is not null;
+drop index if exists steam_private.alias_por_curso;
+drop index if exists steam_private.alias_sin_curso;
 alter table steam_private.fichas drop constraint if exists fichas_docente_alias_key;
 
 create or replace function steam_private.resumen(f steam_private.fichas)
@@ -73,7 +76,7 @@ $$;
 
 create or replace function public.steam_consulta(p_clave uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
-  select steam_private.resumen(f) from steam_private.fichas f where clave=p_clave
+  select steam_private.resumen(f) from steam_private.fichas f where clave=p_clave and eliminado is null
 $$;
 
 create or replace function public.steam_docente(
@@ -93,18 +96,48 @@ begin
       and d.correo=lower(u.email) and d.uid is null;
     if not found then raise exception 'Acceso docente no autorizado'; end if;
   end if;
-  if p_accion in ('panel','crear_curso') then
-    if p_accion='crear_curso' then
+  if p_accion in ('panel','crear_curso','editar_curso','eliminar_curso','eliminar_alumno','restaurar','borrar_definitivo') then
+    if p_accion in ('crear_curso','editar_curso') then
       if nullif(btrim(p_texto),'') is null or length(p_texto)>50 or lower(btrim(p_texto))='sin curso' then
         raise exception 'Elige otro nombre para el curso';
       end if;
-      insert into steam_private.cursos(docente,nombre) values(usuario,btrim(p_texto)) returning id into grupo;
+      if p_accion='crear_curso' then
+        insert into steam_private.cursos(docente,nombre) values(usuario,btrim(p_texto)) returning id into grupo;
+      else
+        update steam_private.cursos set nombre=btrim(p_texto) where id=p_qr and docente=usuario;
+        if not found then raise exception 'Curso no disponible'; end if;
+      end if;
+    elsif p_accion='eliminar_curso' then
+      perform 1 from steam_private.cursos where id=p_qr and docente=usuario and nombre=p_texto for update;
+      if not found then raise exception 'El curso ha cambiado. Actualiza la lista.'; end if;
+      update steam_private.fichas set curso=null where curso=p_qr and docente=usuario;
+      delete from steam_private.cursos where id=p_qr and docente=usuario;
+    elsif p_accion='eliminar_alumno' then
+      update steam_private.fichas set eliminado=now()
+        where qr=p_qr and docente=usuario and eliminado is null and alias=p_texto;
+      if not found then raise exception 'La ficha ha cambiado. Actualiza la lista.'; end if;
+    elsif p_accion in ('restaurar','borrar_definitivo') then
+      select * into f from steam_private.fichas where qr=p_qr and docente=usuario
+        and eliminado is not null and eliminado=p_texto::timestamptz for update;
+      if not found then raise exception 'La ficha ya no está en la papelera. Actualiza la lista.'; end if;
+      if p_accion='restaurar' then
+        grupo := f.curso;
+        if exists(select 1 from steam_private.fichas where docente=usuario and curso=grupo and alias=f.alias and eliminado is null) then
+          grupo := null;
+        end if;
+        update steam_private.fichas set eliminado=null,curso=grupo where qr=f.qr;
+      else
+        delete from steam_private.movimientos where ficha=f.qr;
+        delete from steam_private.fichas where qr=f.qr and docente=usuario;
+      end if;
     end if;
-    return jsonb_build_object('nuevo',grupo,
+    return jsonb_build_object('nuevo',case when p_accion='crear_curso' then grupo end,
+      'papelera',coalesce((select jsonb_agg(jsonb_build_object('qr',qr,'alias',alias,'saldo',saldo,'curso',curso,
+        'eliminado',eliminado) order by eliminado desc) from steam_private.fichas where docente=usuario and eliminado is not null),'[]'::jsonb),
       'cursos',coalesce((select jsonb_agg(jsonb_build_object('id',id,'nombre',nombre) order by nombre)
         from steam_private.cursos where docente=usuario),'[]'::jsonb),
       'lista',coalesce((select jsonb_agg(jsonb_build_object('qr',qr,'alias',alias,'saldo',saldo,'curso',curso) order by alias)
-        from steam_private.fichas where docente=usuario),'[]'::jsonb));
+        from steam_private.fichas where docente=usuario and eliminado is null),'[]'::jsonb));
   elsif p_accion in ('catalogo','guardar_premio','ocultar','publicar') then
     if p_accion='guardar_premio' then
       if nullif(btrim(p_texto),'') is null or length(p_texto)>80 or p_costo is null or p_costo not between 1 and 1000000 then
@@ -124,19 +157,24 @@ begin
       order by activo desc,costo,nombre) from steam_private.premios where docente=usuario),'[]'::jsonb);
   elsif p_accion='listar' then
     return coalesce((select jsonb_agg(jsonb_build_object('alias',alias,'qr',qr,'saldo',saldo) order by alias)
-      from steam_private.fichas where docente=usuario),'[]'::jsonb);
+      from steam_private.fichas where docente=usuario and eliminado is null),'[]'::jsonb);
   elsif p_accion='crear' then
     if not exists(select 1 from steam_private.cursos where docente=usuario and id=p_qr) then
       raise exception 'Selecciona un curso antes de crear la ficha';
     end if;
     insert into steam_private.fichas(docente,curso,alias) values(usuario,p_qr,btrim(p_texto)) returning * into f;
   else
-    select * into f from steam_private.fichas where qr=p_qr and docente=usuario for update;
+    select * into f from steam_private.fichas where qr=p_qr and docente=usuario and eliminado is null for update;
     if not found then raise exception 'QR no registrado'; end if;
     if p_accion='escanear' and (f.curso is null or f.curso::text is distinct from p_texto) then
       raise exception 'Este QR no pertenece al curso seleccionado. No se sumaron puntos.';
     end if;
-    if p_accion='mover' then
+    if p_accion='editar_alumno' then
+      if nullif(btrim(p_texto),'') is null or length(btrim(p_texto))>40 then
+        raise exception 'Escribe un alias de hasta 40 caracteres';
+      end if;
+      update steam_private.fichas set alias=btrim(p_texto) where qr=f.qr returning * into f;
+    elsif p_accion='mover' then
       select id into grupo from steam_private.cursos where docente=usuario and id::text=p_texto;
       if not found then raise exception 'Curso no disponible'; end if;
       update steam_private.fichas set curso=grupo where qr=f.qr returning * into f;

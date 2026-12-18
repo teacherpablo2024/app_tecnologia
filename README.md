@@ -4,6 +4,8 @@ El docente ingresa con su correo y contraseña. Solo las cuentas verificadas y a
 
 ## Uso en clase
 
+Selecciona un curso para editar su nombre o eliminarlo. Eliminar un curso deja a sus estudiantes en **Sin curso**. Para cambiar un alias o eliminar un alumno, abre su ficha. Las fichas en la **Papelera de alumnos** conservan el historial y quedan fuera del escáner y de la consulta por enlace. Al restaurarlas vuelven al curso original, o a **Sin curso** si el curso ya no existe o el alias está ocupado. **Borrar definitivamente** elimina también el historial y requiere escribir ELIMINAR.
+
 En **Mis cursos y estudiantes**, escribe un nombre y pulsa **Crear curso**. Selecciona el curso antes de crear fichas. Las fichas previas aparecen en **Sin curso**. Abre una ficha y elige un destino para asignarla o cambiarla de curso sin alterar el enlace, QR, saldo ni historial.
 
 En **Escanear QR**, confirma el curso en el selector y abre la cámara. Presenta los códigos de los estudiantes uno tras otro. La cámara ignora el mismo código mientras siga siendo el último leído. El contador marca estudiantes distintos de la sesión y se reinicia al salir o cambiar de curso. Los puntos se conservan. Solo se aceptan códigos del curso elegido, también en el ingreso manual.
