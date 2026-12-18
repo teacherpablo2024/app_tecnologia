@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ScanLine } from 'lucide-react';
-import { buscarEstudiante } from '../lib/estudiantes';
+import { codigo as validar } from '../lib/supabase';
 
 function Camara({ onFound, onError }) {
   useEffect(() => {
@@ -15,9 +15,9 @@ function Camara({ onFound, onError }) {
       });
       await scanner.start({ facingMode: 'environment' }, { fps: 8 }, codigo => {
         if (closed) return;
-        const estudiante = buscarEstudiante(codigo);
-        if (estudiante) onFound(estudiante);
-        else onError('QR desconocido. Prueba con un código de la demo.');
+        const id = validar(codigo);
+        if (id) {closed = true; onFound(id);}
+        else onError('QR desconocido. Usa el QR de la ficha.');
       });
     }
     const inicio = iniciar().catch(() => {
@@ -40,15 +40,15 @@ export default function EscanerQrPage({ onFound }) {
   const [codigo, setCodigo] = useState('');
   function buscar(event) {
     event.preventDefault();
-    const estudiante = buscarEstudiante(codigo);
-    if (estudiante) onFound(estudiante);
-    else setError('Código desconocido. Prueba con STEAM-001, STEAM-002 o STEAM-003.');
+    const id = validar(codigo);
+    if (id) onFound(id);
+    else setError('Revisa el identificador del QR.');
   }
   return (
     <section className="panel mx-auto max-w-xl">
       <p className="eyebrow">Panel docente</p>
-      <h1 className="mt-3 text-3xl font-bold">Abrir ficha de estudiante</h1>
-      <p className="mb-6 mt-2 text-slate-600">Escanea el QR que aparece en el perfil del estudiante.</p>
+      <h1 className="mt-3 text-3xl font-bold">Sumar un punto</h1>
+      <p className="mb-6 mt-2 text-slate-600">Cada lectura válida suma 1 punto. Las lecturas del mismo QR en menos de 10 segundos se ignoran.</p>
       {camara && <Camara onFound={onFound} onError={setError} />}
       <button className="primary w-full" onClick={() => { setError(''); setCamara(!camara); }}>
         <ScanLine /> {camara ? 'Cerrar cámara' : 'Escanear QR'}
@@ -57,8 +57,8 @@ export default function EscanerQrPage({ onFound }) {
         <label htmlFor="codigo" className="font-semibold">O escribe el código</label>
         <div className="mt-2 flex flex-wrap gap-2">
           <input id="codigo" className="min-w-0 flex-1 rounded-xl border border-slate-300 p-3 uppercase"
-            placeholder="STEAM-001" required value={codigo} onChange={e => setCodigo(e.target.value)} />
-          <button className="rounded-xl bg-steam-100 px-4 py-3 font-semibold text-steam-800">Buscar</button>
+            placeholder="ID del QR" required value={codigo} onChange={e => setCodigo(e.target.value)} />
+          <button className="rounded-xl bg-steam-100 px-4 py-3 font-semibold text-steam-800">Sumar 1 punto</button>
         </div>
       </form>
       {error && <p role="alert" className="mt-4 text-red-700">{error}</p>}

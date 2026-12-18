@@ -1,17 +1,115 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ScanLine } from 'lucide-react';
+import { docente } from '../lib/supabase';
 import EscanerQrPage from './EscanerQrPage';
 import PerfilEstudiantePage from './PerfilEstudiantePage';
 
-export default function DocentePage() {
-  const [estudiante, setEstudiante] = useState(null);
-  if (!estudiante) return <EscanerQrPage onFound={setEstudiante} />;
+function Acceso({ficha, renovar}) {
+  const [copiado, setCopiado] = useState(false);
+  const url = location.origin + location.pathname + '#saldo=' + ficha.clave;
   return (
-    <>
-      <PerfilEstudiantePage estudiante={estudiante} />
-      <button className="primary mt-5" onClick={() => setEstudiante(null)}>
-        <ScanLine /> Leer otro código
-      </button>
-    </>
+    <details className="panel">
+      <summary className="cursor-pointer font-bold">Entregar acceso al estudiante</summary>
+      <p className="mt-3">Entrega este enlace solo a {ficha.alias}. Quien lo tenga podrá consultar su saldo e historial.</p>
+      <input className="campo" aria-label="Enlace privado" readOnly value={url} onFocus={e=>e.target.select()} />
+      <div className="mt-4 flex flex-wrap gap-5">
+        <button className="primary" onClick={async () => {
+          try {await navigator.clipboard.writeText(url); setCopiado(true);}
+          catch {window.prompt('Copia el enlace privado',url);}
+        }}>{copiado ? 'Enlace copiado' : 'Copiar enlace'}</button>
+        <button className="enlace" onClick={() => {
+          if (window.confirm('El enlace anterior dejará de funcionar. ¿Renovar?')) renovar();
+        }}>Renovar enlace</button>
+      </div>
+      <p className="mt-4 break-all text-sm">ID del QR para sumar manualmente · {ficha.qr}</p>
+    </details>
+  );
+}
+
+export default function DocentePage({ inicial }) {
+  const [lista, setLista] = useState(inicial);
+  const [ficha, setFicha] = useState(null);
+  const [scan, setScan] = useState(false);
+  const [mensaje, setMensaje] = useState('');
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const ejecutar = useCallback(async (accion, params = {}) => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setScan(false);
+    setMensaje('');
+    try {
+      const data = await docente(accion, params);
+      if (accion === 'listar') {
+        setLista(data);
+        setFicha(null);
+      } else {
+        setFicha(data);
+        const avisos = {
+          crear:'Ficha creada. Abre «Entregar acceso al estudiante» para copiar el enlace.',
+          escanear:'Se sumó 1 punto a ' + data.alias + '.',
+          canjear:'Premio registrado. Saldo actualizado.',
+          renovar:'Enlace renovado. Entrega la nueva dirección.'
+        };
+        setMensaje(avisos[accion] || '');
+      }
+    } catch (err) {setMensaje(err.message);}
+    finally {lock.current = false; setBusy(false);}
+  }, []);
+  const sumar = useCallback(id => ejecutar('escanear',{p_qr:id,p_solicitud:crypto.randomUUID()}),[ejecutar]);
+  function canjear(e) {
+    e.preventDefault();
+    const p_texto = e.target.elements.premio.value.trim();
+    const p_costo = Number(e.target.elements.costo.value);
+    if (p_texto && window.confirm('¿Canjear ' + p_costo + ' puntos de ' + ficha.alias + ' por ' + p_texto + '?')) {
+      ejecutar('canjear',{p_qr:ficha.qr,p_texto,p_costo,p_solicitud:crypto.randomUUID()});
+    }
+  }
+  return (
+    <div className="space-y-5">
+      <nav className="flex flex-wrap justify-between gap-4">
+        <button className="enlace" disabled={busy} onClick={() => ejecutar('listar')}>Mis estudiantes</button>
+        {!scan && <button className="primary" disabled={busy} onClick={() => {
+          setMensaje(''); setScan(true); setFicha(null);
+        }}><ScanLine /> Escanear QR · +1</button>}
+      </nav>
+      {mensaje && <p role="status" className="rounded-xl bg-steam-100 p-4 font-semibold">{mensaje}</p>}
+      {busy ? <p>Procesando…</p> : scan ? <EscanerQrPage onFound={sumar} /> : ficha ? (
+        <>
+          <PerfilEstudiantePage ficha={ficha} />
+          <Acceso key={ficha.clave} ficha={ficha} renovar={() => ejecutar('renovar',{p_qr:ficha.qr})} />
+          <form className="panel space-y-4" onSubmit={canjear}>
+            <h2 className="text-2xl font-bold">Canjear premio</h2>
+            {ficha.saldo === 0 ? <p>Se necesita al menos un punto para canjear.</p> : <>
+              <label className="block">Premio entregado
+                <input className="campo" name="premio" required maxLength={80} pattern=".*\S.*" placeholder="Una décima, un libro…" />
+              </label>
+              <label className="block">Puntos a descontar
+                <input className="campo" name="costo" type="number" required min="1" max={ficha.saldo} />
+              </label>
+              <button className="primary">Registrar canje</button>
+            </>}
+          </form>
+        </>
+      ) : (
+        <section className="panel">
+          <h1 className="text-3xl font-bold">Estudiantes · {lista.length}</h1>
+          <form className="my-6 flex flex-wrap items-end gap-3" onSubmit={e => {
+            e.preventDefault(); ejecutar('crear',{p_texto:e.target.elements.alias.value.trim()});
+          }}>
+            <label className="flex-1">Alias del estudiante
+              <input name="alias" className="campo min-w-40" required maxLength={40} placeholder="Ej. Robot 7A" />
+            </label>
+            <button className="primary">Crear ficha</button>
+          </form>
+          <p className="mb-3 text-sm text-slate-600">Usa alias sin datos personales. Abrir una ficha desde aquí no suma puntos.</p>
+          {lista.map(s => <button key={s.qr} className="flex w-full justify-between gap-3 border-t py-4 text-left hover:text-steam-700"
+            onClick={() => ejecutar('ver',{p_qr:s.qr})}>
+            <strong className="min-w-0 break-words">{s.alias}</strong><span>{s.saldo} pts</span>
+          </button>)}
+        </section>
+      )}
+    </div>
   );
 }

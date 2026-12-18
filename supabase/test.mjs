@@ -1,0 +1,41 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const db = new PGlite();
+await db.exec(`create role anon; create role authenticated; create schema auth;
+create table auth.users (id uuid default gen_random_uuid() primary key,email text,email_confirmed_at timestamptz);
+create function auth.uid() returns uuid language sql as $$select current_setting('app.uid')::uuid$$;
+insert into auth.users(email,email_confirmed_at) values ('a@test.invalid',now()),('b@test.invalid',now()),('x@test.invalid',null);`);
+await db.exec(readFileSync('supabase/schema.sql','utf8'));
+await db.exec("insert into steam_private.docentes(correo) select email from auth.users");
+const users=(await db.query('select * from auth.users order by email')).rows;
+async function login(i){
+  await db.exec("set role authenticated; set app.uid='"+users[i].id+"'");
+}
+const rpc=async (action,qr=null,text=null,cost=null,id=crypto.randomUUID()) =>
+  (await db.query("select public.steam_docente($1,$2,$3,$4,$5) as r",[action,qr,text,cost,id])).rows[0].r;
+const ver=async key=>(await db.query('select public.steam_consulta($1) as r',[key])).rows[0].r;
+await login(2);
+await assert.rejects(rpc('listar'),/no autorizado/);
+await login(0);
+const {qr,clave}=await rpc('crear',null,'Ejemplo');
+const id=crypto.randomUUID();
+assert.equal((await rpc('escanear',qr,null,null,id)).saldo,1);
+assert.equal((await rpc('escanear',qr,null,null,id)).saldo,1);
+await assert.rejects(rpc('escanear',qr),/repetida/);
+await assert.rejects(rpc('canjear',qr,'Libro',2),/insuficiente/);
+await login(1);
+await assert.rejects(rpc('escanear',qr),/no registrado/);
+await db.exec('set role anon');
+await assert.rejects(rpc('listar'),/permission denied/);
+await assert.rejects(db.query('select * from steam_private.fichas'),/permission denied/);
+assert.equal(await ver(qr),null);
+assert.equal((await ver(clave)).saldo,1);
+await login(0);
+const final=await rpc('canjear',qr,'Libro',1);
+assert.equal(final.saldo,0);
+assert.equal(final.historial.length,2);
+await rpc('renovar',qr);
+assert.equal(await ver(clave),null);
+console.log('OK permisos, consulta, duplicados, canjes y renovación');
+await db.close();

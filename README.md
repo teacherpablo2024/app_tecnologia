@@ -1,30 +1,25 @@
-# Profe Pablo STEAM
+# Profe Pablo STEAM · Puntos y premios
 
-Prototipo en React y Vite para consultar fichas de estudiantes por QR. Los tres perfiles son ficticios y se incluyen en la aplicación. La selección de perfil solo cambia la vista. Cualquier visitante puede consultar todas las fichas.
+El docente ingresa con su correo y contraseña. Solo las cuentas verificadas y autorizadas en la base pueden crear fichas, asignar puntos o registrar canjes. La sesión se mantiene en memoria hasta salir o recargar.
 
-## Ejecutar en desarrollo
+## Uso en clase
 
-Desde la carpeta `profepablo_steam`, con Node.js y npm instalados, ejecuta `npm ci` para instalar las dependencias y `npm run dev` para iniciar Vite. Abre la dirección local que imprima la terminal.
+1. En **Docente**, activa tu cuenta con el correo autorizado, confirma el mensaje y vuelve a la aplicación para iniciar sesión.
+2. Crea una ficha con un alias. En **Entregar acceso al estudiante**, copia el enlace privado y entrégalo individualmente.
+3. El estudiante abre el enlace o lo pega en **Estudiante**. El saldo se actualiza cada cinco segundos. El QR visible solo contiene el identificador de la ficha.
+4. En **Escanear QR**, lee la tarjeta para sumar un punto. También puedes ingresar el ID del QR manualmente. Se bloquean lecturas de la misma ficha en menos de diez segundos. Abrir una ficha desde la lista no suma puntos.
+5. Para registrar un premio entregado, abre la ficha, escribe el concepto y el costo en puntos y confirma. El canje de una décima queda registrado en el historial. El docente debe aplicar cualquier cambio de calificación en su sistema de notas.
 
-## Probar la consulta
+El enlace privado permite consultar el saldo y los diez últimos movimientos a quien lo posea. Si se comparte por error, usa **Renovar enlace**. Evita nombres completos, notas u otros datos personales en alias y conceptos.
 
-1. Elige **Estudiante** y selecciona una ficha. Muestra el QR en otra pantalla o imprime el archivo descargado.
-2. En el equipo con cámara, elige **Docente** y pulsa **Escanear QR**. Permite el acceso a la cámara desde localhost o HTTPS.
-3. Comprueba el resultado con la tabla. También puedes escribir el código en **Buscar**.
-4. Pulsa **Leer otro código** para repetir la prueba. Un QR ajeno a la demo debe mostrar un aviso.
+## Configuración
 
-| Código | Ficha |
-| --- | --- |
-| STEAM-001 | Sofía Torres |
-| STEAM-002 | Mateo Díaz |
-| STEAM-003 | Elena Ruiz |
+- En un proyecto Supabase con confirmación de correo habilitada, ejecutar `supabase/schema.sql`. En Authentication, configurar Site URL con la dirección HTTPS de la aplicación. Para autorizar una cuenta, ejecutar en el editor SQL privado, sustituyendo el ejemplo por su correo en minúsculas.
 
-## Preparar la publicación
-
-Ejecuta `npm run build` y después `npm run preview` para comprobar la carpeta generada `dist`. Los recursos utilizan rutas relativas.
-
-Para publicar con el script incluido, primero vincula el repositorio Git con el remoto `origin` de tu proyecto en GitHub y sube el código fuente. Desde `profepablo_steam`, `npm run deploy` compila y publica el contenido de `dist` en la rama `gh-pages`. Configura GitHub Pages para servir la raíz de esa rama.
-
-## Antes de usar datos reales
-
-La demo funciona sin Supabase. Los archivos de autenticación, rutas protegidas, cliente de Supabase y esquema SQL siguen pendientes. Mantén los datos personales fuera del repositorio y de la compilación pública. Antes de conectar fichas reales, implementa autenticación y permisos de lectura en la base de datos. El código QR identifica una ficha y por sí solo no acredita permisos.
+  ```sql
+  insert into steam_private.docentes(correo) values ('ejemplo@example.org') on conflict do nothing;
+  ```
+- En la primera consulta autorizada se vincula el identificador de la cuenta confirmada. Para revocar el acceso se elimina la fila correspondiente de `steam_private.docentes`.
+- Crear `.env.local` con `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`. Usar exclusivamente la clave publicable. No incluir claves privadas en el cliente.
+- Ejecutar `npm ci` y `npm run dev`. Para probar el resultado final usar `npm run build` y `npm run preview`. Para publicar en GitHub Pages desde un clon con el remoto correcto, ejecutar `npm run deploy`. La rama de publicación es `gh-pages`.
+- La prueba aislada de PostgreSQL se ejecuta con `node supabase/test.mjs` tras instalar `@electric-sql/pglite` como dependencia de pruebas. No requiere credenciales ni acceso a la base de producción.

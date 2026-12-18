@@ -1,6 +1,7 @@
 # Dependencias
 node_modules
 dist
+dist-qa
 dist-ssr
 
 # Variables de entorno y claves privadas (NUNCA subir a GitHub)
