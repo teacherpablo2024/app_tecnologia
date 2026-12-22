@@ -90,6 +90,19 @@ await rpc('publicar',premio.id);
 const final=await rpc('canjear_catalogo',qr,'Libro',1);
 assert.equal(final.saldo,0);
 assert.equal(final.historial.length,2);
+assert.equal((await ver(clave)).canjes[0].premio,'Libro');
+await db.exec('reset role');
+await db.query(`insert into steam_private.movimientos(solicitud,ficha,fecha,puntos,concepto)
+  select gen_random_uuid(),$1,(date_trunc('year',now() at time zone 'America/Santiago')
+    + i * interval '1 second') at time zone 'America/Santiago', -2, 'Premio manual'
+  from generate_series(-1,11) as i`,[qr]);
+await db.exec('set role anon');
+const anual=await ver(clave);
+assert.equal(anual.historial.length,10);
+assert.equal(anual.canjes.length,13);
+assert.equal(anual.canjes.reduce((s,c)=>s+c.costo,0),25);
+assert.equal(anual.canjes.at(-1).premio,'Premio manual');
+await login(0);
 await rpc('renovar',qr);
 assert.equal(await ver(clave),null);
 console.log('OK permisos, consulta, duplicados, canjes y renovación');

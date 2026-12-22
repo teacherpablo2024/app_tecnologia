@@ -76,7 +76,22 @@ $$;
 
 create or replace function public.steam_consulta(p_clave uuid)
 returns jsonb language sql stable security definer set search_path = '' as $$
-  select steam_private.resumen(f) from steam_private.fichas f where clave=p_clave and eliminado is null
+  with periodo as (
+    select date_trunc('year', now() at time zone 'America/Santiago') as inicio
+  )
+  select steam_private.resumen(f) || jsonb_build_object(
+    'anio', extract(year from inicio)::int,
+    'canjes', coalesce((
+      select jsonb_agg(jsonb_build_object('fecha',m.fecha,'premio',m.concepto,'costo',-m.puntos)
+                       order by m.fecha desc,m.solicitud)
+      from steam_private.movimientos m
+      where m.ficha=f.qr and m.puntos<0
+        and m.fecha >= (inicio at time zone 'America/Santiago')
+        and m.fecha < ((inicio + interval '1 year') at time zone 'America/Santiago')
+    ),'[]'::jsonb)
+  )
+  from steam_private.fichas f cross join periodo
+  where f.clave=p_clave and f.eliminado is null
 $$;
 
 create or replace function public.steam_docente(
